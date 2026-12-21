@@ -2,7 +2,11 @@
 // Checks that everything Reel Studio needs is installed and prints the exact fix for anything missing.
 //   node scripts/setup.mjs                       check only
 //   node scripts/setup.mjs --install-transcriber warm up the speech-to-text engine (downloads ~1 GB once)
+//   node scripts/setup.mjs --install-story       install the free picture and voice engines for Story Movie (~15 GB once)
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { ROOT, STORY_ENV } from '../lib/paths.mjs';
+import { storyPython } from '../lib/py.mjs';
 import { ffmpegBin, ffprobeBin, hasFilter } from '../lib/ff.mjs';
 
 const win = process.platform === 'win32';
@@ -48,6 +52,43 @@ if (process.argv.includes('--install-transcriber')) {
   if (!cmd) bad('no way to install the transcriber yet');
   else if (spawnSync(cmd[0], cmd[1], { stdio: 'inherit' }).status === 0) ok('transcriber ready (speech models download on first use)');
   else bad('transcriber install failed');
+}
+
+// Story Movie engines
+const gpu = run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits']);
+if (gpu) {
+  const [name, mb] = gpu.split('\n')[0].split(',').map((x) => x.trim());
+  const gb = Number(mb) / 1024;
+  ok(`NVIDIA GPU: ${name}, ${gb.toFixed(1)} GB (${gb >= 11 ? 'fast' : gb >= 7 ? 'good, about 40 to 90 s per scene picture' : 'works, slow: several minutes per scene picture'})`);
+} else if (mac) ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
+else console.log('  note No NVIDIA GPU found. Story Movie pictures would run on the CPU, which takes many minutes per picture.');
+storyPython() ? ok('Story Movie engines installed (.story-env)') : console.log('  note Story Movie engines not installed yet. Run: node scripts/setup.mjs --install-story');
+
+if (process.argv.includes('--install-story')) installStory();
+
+function installStory() {
+  console.log('\nInstalling the Story Movie engines. The first run downloads about 15 GB, so give it time.\n');
+  if (!uv) return bad('uv, needed to install the Story Movie engines', win ? 'winget install astral-sh.uv' : mac ? 'brew install uv' : 'curl -LsSf https://astral.sh/uv/install.sh | sh');
+  const step = (label, cmd, args) => {
+    console.log(`\n> ${label}`);
+    const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: ROOT });
+    if (r.status !== 0) {
+      bad(`${label} failed`);
+      return false;
+    }
+    return true;
+  };
+  if (!storyPython() && !step('Creating the Python environment', 'uv', ['venv', STORY_ENV, '--python', '3.11'])) return;
+  const py = storyPython();
+  const torch = gpu && !mac ? ['--index-url', 'https://download.pytorch.org/whl/cu128'] : [];
+  if (!step('Installing PyTorch' + (torch.length ? ' with NVIDIA CUDA' : ''), 'uv', ['pip', 'install', '--python', py, 'torch', 'torchvision', ...torch])) return;
+  const pkgs = ['diffusers>=0.31', 'transformers>=4.44,<5', 'accelerate', 'safetensors', 'peft>=0.13', 'huggingface_hub', 'opencv-python-headless<5', 'pillow', 'kokoro>=0.9.4', 'soundfile', 'numpy'];
+  if (!step('Installing the picture and voice libraries', 'uv', ['pip', 'install', '--python', py, ...pkgs])) return;
+  if (process.argv.includes('--skip-models')) return ok('Engines installed. Models download on first use.');
+  if (!step('Downloading the narrator voice (about 350 MB)', py, [path.join(ROOT, 'scripts', 'story_voice.py'), '--download'])) return;
+  if (!step('Downloading the picture models (about 10 GB)', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download'])) return;
+  step('Checking the GPU', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--check']);
+  ok('Story Movie engines ready');
 }
 
 console.log(problems ? `\n${problems} thing(s) to fix, then run this again.\n` : '\nAll good. Start the app with: npm start\n');

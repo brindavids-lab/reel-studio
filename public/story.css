@@ -1,0 +1,47 @@
+.top .row { gap: 12px; }
+a.ghost { text-decoration: none; display: inline-block; color: var(--ink); }
+select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); width: 100%; }
+.jobpick select { width: auto; padding: 6px 10px; }
+
+.poster { position: relative; aspect-ratio: 16 / 9; border-radius: 22px; overflow: hidden; color: #fff; display: grid; place-content: center; text-align: center; padding: 6%; box-shadow: 0 18px 40px rgba(60, 30, 40, .18); background: linear-gradient(135deg, var(--c1, #1f5130), var(--c2, #e0a43a)); container-type: inline-size; }
+.poster.tall { aspect-ratio: 9 / 16; max-height: 70vh; margin: 0 auto; }
+.poster::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(0, 0, 0, .35)); pointer-events: none; }
+.poster-emoji { font-size: 16cqw; line-height: 1; opacity: .3; position: absolute; right: 5%; top: 6%; }
+.poster-kicker { position: relative; z-index: 1; font-weight: 700; font-size: 3.6cqw; text-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
+.poster-title { position: relative; z-index: 1; font-size: 8.4cqw; line-height: 1.05; margin-top: 2cqw; color: var(--c2, #ffd166); text-shadow: 0 3px 0 rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .35); }
+.poster.tall .poster-title { font-size: 11cqw; }
+.poster-photo { position: absolute; left: 4%; bottom: 6%; width: 20cqw; height: 20cqw; border-radius: 50%; border: .9cqw solid #fff; background: rgba(255, 255, 255, .25) center / cover no-repeat; display: grid; place-content: center; font-size: 3cqw; z-index: 1; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+.poster-photo.has span { display: none; }
+.facts { list-style: none; padding: 0; margin: 14px 2px 0; display: grid; gap: 6px; font-size: 13.5px; color: var(--muted); }
+.facts b { color: var(--ink); }
+
+.adventures { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.adv { position: relative; text-align: left; border: 0; border-radius: 16px; padding: 64px 14px 14px; min-height: 170px; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; overflow: hidden; background: linear-gradient(140deg, var(--c1), var(--c2)); box-shadow: 0 0 0 1px var(--line); transition: transform .1s, box-shadow .1s; }
+.adv:hover { transform: translateY(-2px); }
+.adv.on { box-shadow: 0 0 0 3px var(--ink); }
+.adv .em { position: absolute; right: 10px; top: 6px; font-size: 44px; }
+.adv .nm { font-weight: 800; font-size: 17px; line-height: 1.15; text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+.adv .tg { font-size: 12.5px; line-height: 1.3; opacity: .95; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+
+.occasions { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.occ { border: 1px solid var(--line); background: var(--soft); border-radius: 14px; padding: 14px 10px; font-weight: 600; display: grid; gap: 4px; justify-items: center; }
+.occ i { font-style: normal; font-size: 26px; }
+.occ.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+.chip.plain.on { background: var(--ink); color: #fff; }
+.tips { list-style: none; padding: 0; margin: 12px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13px; }
+.tips li::before { content: "✓ "; color: #2b8a3e; font-weight: 700; }
+.tips li.bad::before { content: "✗ "; color: #c92a2a; }
+.drop img { max-height: 160px; border-radius: 12px; display: block; margin: 0 auto 8px; }
+.consent { align-items: flex-start; }
+.consent span { margin-top: 2px; }
+
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.gallery figure { margin: 0; background: var(--soft); border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.gallery img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #ddd; }
+.gallery.tall img { aspect-ratio: 9 / 16; }
+.gallery .noimg { aspect-ratio: 16 / 9; display: grid; place-content: center; color: var(--muted); font-size: 12px; }
+.gallery figcaption { padding: 8px 10px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.gallery figcaption b { color: var(--ink); }
+.warn { background: #fff4db; border: 1px solid #f2d48a; color: #6b4a00; padding: 10px 14px; border-radius: 12px; font-size: 14px; }
+.poster.tall { max-width: 320px; }

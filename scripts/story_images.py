@@ -1,0 +1,203 @@
+"""Draws the scenes of a story movie on this computer with Stable Diffusion XL and an IP-Adapter face model.
+
+Called by scripts/story-images.mjs. Reads a JSON job from argv[1]:
+  { "dir": "...", "photo": "...", "scenes": [{ "id": 1, "prompt": "...", "hero": true }], "variants": 1,
+    "seed": 1, "width": 1344, "height": 768, "quality": "fast", "faceScale": 0.6, "negative": "..." }
+Writes <dir>/face.png and <dir>/images/scene-XX-a.png (b, c for extra variants).
+Prints "PROGRESS <done> <total> <file>" after each image so the caller can update the page.
+
+  python story_images.py --download    fetches every model once (about 10 GB) and exits
+  python story_images.py --check       prints the GPU and the memory plan and exits
+"""
+
+import json
+import os
+import sys
+
+BASE_MODEL = os.environ.get("STORY_BASE_MODEL", "stabilityai/stable-diffusion-xl-base-1.0")
+VAE_MODEL = "madebyollin/sdxl-vae-fp16-fix"
+ADAPTER_REPO = "h94/IP-Adapter"
+ADAPTER_WEIGHTS = "ip-adapter-plus-face_sdxl_vit-h.safetensors"
+LIGHTNING_REPO = "ByteDance/SDXL-Lightning"
+LIGHTNING_WEIGHTS = "sdxl_lightning_8step_lora.safetensors"
+DEFAULT_NEGATIVE = (
+    "text, watermark, logo, signature, extra fingers, extra limbs, deformed hands, blurry, lowres, "
+    "jpeg artifacts, scary, horror, violence, photo of adult, frame, border"
+)
+
+
+def log(*parts):
+    print(*parts, flush=True)
+
+
+def device_plan():
+    import torch
+
+    if torch.cuda.is_available():
+        props = torch.cuda.get_device_properties(0)
+        vram = props.total_memory / 2**30
+        if vram >= 11:
+            mode = "gpu"
+        elif vram >= 7:
+            mode = "model-offload"
+        else:
+            mode = "sequential-offload"
+        return "cuda", torch.float16, mode, f"{props.name}, {vram:.1f} GB"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps", torch.float16, "gpu", "Apple GPU (MPS)"
+    return "cpu", torch.float32, "cpu", "no GPU found, using the CPU (very slow)"
+
+
+def find_face(gray, w):
+    """Tries several OpenCV face finders, strict first. Returns (x, y, size) or None."""
+    import cv2
+
+    tries = [
+        ("haarcascade_frontalface_default.xml", 5, False),
+        ("haarcascade_frontalface_alt2.xml", 3, False),
+        ("haarcascade_profileface.xml", 3, False),
+        ("haarcascade_profileface.xml", 3, True),
+    ]
+    min_side = max(40, w // 25)
+    for name, neighbours, flip in tries:
+        try:
+            cascade = cv2.CascadeClassifier(cv2.data.haarcascades + name)
+            img = cv2.flip(gray, 1) if flip else gray
+            faces = cascade.detectMultiScale(img, scaleFactor=1.08, minNeighbors=neighbours, minSize=(min_side, min_side))
+        except (AttributeError, cv2.error):  # builds without the face finder
+            return None
+        if len(faces):
+            x, y, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+            if flip:
+                x = w - x - fw
+            return int(x), int(y), int(max(fw, fh))
+    return None
+
+
+def crop_face(photo, out_file, box=None):
+    """Saves a square crop around the child's face for the face adapter.
+    box = [x, y, size] in photo pixels (after rotation) skips detection."""
+    import numpy as np
+    import cv2
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(photo)).convert("RGB")
+    w, h = img.size
+    found = True
+    if box:
+        x, y, side = [float(v) for v in box]
+        cx, cy = x + side / 2, y + side / 2
+        side = side * 1.15
+    else:
+        face = find_face(cv2.cvtColor(np.array(img), cv2.COLOR_RGB2GRAY), w)
+        if face:
+            x, y, fs = face
+            cx, cy, side = x + fs / 2, y + fs / 2 - fs * 0.08, fs * 1.7
+        else:
+            found = False
+            cx, cy, side = w / 2, h * 0.4, min(w, h) * 0.8
+    side = min(side, w, h)
+    left = int(max(0, min(w - side, cx - side / 2)))
+    top = int(max(0, min(h - side, cy - side / 2)))
+    crop = img.crop((left, top, left + int(side), top + int(side))).resize((512, 512), Image.LANCZOS)
+    crop.save(out_file)
+    return crop, found
+
+
+def load_pipeline(quality):
+    import torch
+    from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, EulerDiscreteScheduler, StableDiffusionXLPipeline
+    from transformers import CLIPVisionModelWithProjection
+
+    device, dtype, mode, _ = device_plan()
+    encoder = CLIPVisionModelWithProjection.from_pretrained(ADAPTER_REPO, subfolder="models/image_encoder", torch_dtype=dtype)
+    vae = AutoencoderKL.from_pretrained(VAE_MODEL, torch_dtype=dtype)
+    kwargs = {"variant": "fp16"} if dtype == torch.float16 else {}
+    pipe = StableDiffusionXLPipeline.from_pretrained(
+        BASE_MODEL, vae=vae, image_encoder=encoder, torch_dtype=dtype, use_safetensors=True, **kwargs
+    )
+    pipe.load_ip_adapter(ADAPTER_REPO, subfolder="sdxl_models", weight_name=ADAPTER_WEIGHTS)
+    if quality == "fast":
+        pipe.load_lora_weights(LIGHTNING_REPO, weight_name=LIGHTNING_WEIGHTS)
+        pipe.fuse_lora()
+        pipe.scheduler = EulerDiscreteScheduler.from_config(pipe.scheduler.config, timestep_spacing="trailing")
+    else:
+        pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
+
+    if mode == "gpu":
+        pipe.to(device)
+    elif mode == "model-offload":
+        pipe.enable_model_cpu_offload()
+    elif mode == "sequential-offload":
+        pipe.enable_sequential_cpu_offload()
+    pipe.enable_vae_tiling()
+    return pipe, device
+
+
+def download():
+    from huggingface_hub import hf_hub_download, snapshot_download
+
+    log("Downloading the picture models once. This is about 10 GB, so it takes a while.")
+    snapshot_download(BASE_MODEL, allow_patterns=["*.json", "*.txt", "*fp16.safetensors", "tokenizer*/*"])
+    snapshot_download(VAE_MODEL, allow_patterns=["*.json", "*.safetensors"])
+    snapshot_download(ADAPTER_REPO, allow_patterns=["models/image_encoder/*", f"sdxl_models/{ADAPTER_WEIGHTS}"])
+    hf_hub_download(LIGHTNING_REPO, LIGHTNING_WEIGHTS)
+    log("Picture models ready.")
+
+
+def main():
+    if "--check" in sys.argv:
+        _, _, mode, name = device_plan()
+        log(f"GPU: {name}. Memory plan: {mode}.")
+        return
+    if "--download" in sys.argv:
+        download()
+        return
+    if "--face-only" in sys.argv:
+        job = json.load(open(sys.argv[1], encoding="utf-8"))
+        _, found = crop_face(job["photo"], os.path.join(job["dir"], "face.png"), job.get("faceBox"))
+        log("FACE found" if found else "FACE missing")
+        return
+
+    import torch
+
+    job = json.load(open(sys.argv[1], encoding="utf-8"))
+    out_dir = os.path.join(job["dir"], "images")
+    os.makedirs(out_dir, exist_ok=True)
+
+    face, found = crop_face(job["photo"], os.path.join(job["dir"], "face.png"), job.get("faceBox"))
+    log("FACE found" if found else "FACE missing (no clear face in the photo, using the centre of the picture)")
+
+    device, _, mode, name = device_plan()
+    log(f"Using {name} ({mode}).")
+    quality = job.get("quality", "fast")
+    pipe, device = load_pipeline(quality)
+    steps, guidance = (8, 0.0) if quality == "fast" else (30, 6.0)
+
+    variants = max(1, min(4, int(job.get("variants", 1))))
+    total = len(job["scenes"]) * variants
+    negative = job.get("negative") or DEFAULT_NEGATIVE
+    done = 0
+    for scene in job["scenes"]:
+        pipe.set_ip_adapter_scale(float(job.get("faceScale", 0.6)) if scene.get("hero", True) else 0.0)
+        for v in range(variants):
+            seed = int(job.get("seed", 1)) * 1000 + int(scene["id"]) * 10 + v
+            generator = torch.Generator("cpu").manual_seed(seed)
+            image = pipe(
+                prompt=scene["prompt"],
+                negative_prompt=negative if guidance > 0 else None,
+                ip_adapter_image=face,
+                num_inference_steps=steps,
+                guidance_scale=guidance,
+                width=int(job["width"]),
+                height=int(job["height"]),
+                generator=generator,
+            ).images[0]
+            name = f"scene-{int(scene['id']):02d}-{'abcd'[v]}.png"
+            image.save(os.path.join(out_dir, name))
+            done += 1
+            log(f"PROGRESS {done} {total} {name}")
+
+
+if __name__ == "__main__":
+    main()

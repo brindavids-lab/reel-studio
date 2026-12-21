@@ -31,6 +31,34 @@ Claude checks your machine, installs what is missing (it asks first), and opens 
    with a **Download video** button.
 4. **Want changes?** Type them under the video and press **Send changes to Claude**, then say "edit my reel" again.
 
+## Story Movie for kids
+
+A second page, **Story Movie**, makes your child the star of a 3 to 5 minute animated story from one photo. It is free:
+the picture and voice models are open source and run on your own computer.
+
+1. Open `http://localhost:4173/story.html` (or click **Story Movie for kids** on the main page).
+2. Pick one of eight adventures: dinosaurs, Christmas, a royal castle, superheroes, space, the coral reef, a safari or
+   a friendly dragon.
+3. Add your child's name (and how to say it), age, the occasion, a few details like pets or favourite foods, and one
+   clear photo of their face. Choose 3, 4 or 5 minutes, TV or phone shape, and press **Send to Claude**.
+4. Tell Claude **"make my story movie"**. Claude writes the story, draws every scene with your child's face, records a
+   narrator, adds captions and music, checks the result, and puts the movie on the page to download.
+
+First time: ask Claude to **"install the story movie engines"**, or run `node scripts/setup.mjs --install-story`. It
+downloads about 15 GB once (Stable Diffusion XL, an IP-Adapter face model and the Kokoro narrator voice).
+
+| Your computer | Time per scene picture | A 3 minute movie (16 scenes, 2 choices each) |
+| --- | --- | --- |
+| NVIDIA GPU, 12 GB or more | 10 to 20 s | about 10 minutes |
+| NVIDIA GPU, 6 to 8 GB | 40 to 90 s (6 GB is the slow end) | 25 to 50 minutes |
+| Mac with Apple chip | 1 to 3 min | 1 to 2 hours |
+| No GPU | 5 minutes or more | not practical |
+
+These times are estimates. Your own first run will show the real speed on your machine.
+
+Add your own music by saving a royalty-free track as `music/default.mp3` (or `music/<adventure id>.mp3`). Without one,
+the movie gets a soft generated music bed.
+
 ## The ten styles
 
 | Style | Look | Main font |

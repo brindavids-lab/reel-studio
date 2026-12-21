@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Story Movie · Reel Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f1519'/%3E%3Cpath d='M16 6l2.9 6.4 7 .7-5.3 4.7 1.6 6.9L16 21.1l-6.2 3.6 1.6-6.9-5.3-4.7 7-.7z' fill='%23ffd166'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/story.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Story <em>Movie</em><span class="tag">Your child stars in their own animated story. Made on your computer, free.</span></div>
+    <div class="row">
+      <a class="ghost" href="/">Reel Studio</a>
+      <label class="jobpick">Story
+        <select id="storySelect"><option value="">New story</option></select>
+      </label>
+    </div>
+  </header>
+
+  <nav class="steps" id="steps">
+    <button data-step="1"><b>1</b> Adventure</button>
+    <button data-step="2"><b>2</b> Your child</button>
+    <button data-step="3"><b>3</b> Occasion</button>
+    <button data-step="4"><b>4</b> Photo &amp; options</button>
+    <button data-step="5"><b>5</b> Claude makes it</button>
+  </nav>
+
+  <main class="layout story">
+    <section class="stage">
+      <div class="poster" id="poster">
+        <div class="poster-emoji" id="posterEmoji">🦕</div>
+        <div class="poster-kicker" id="posterKicker">A story starring your child</div>
+        <div class="poster-title" id="posterTitle">Pick an adventure</div>
+        <div class="poster-photo" id="posterPhoto"><span>Photo</span></div>
+      </div>
+      <p class="hint" id="posterHint">This is the title card. Claude writes the story, draws every scene with your child's face, records a narrator and puts it together with music.</p>
+      <ul class="facts">
+        <li><b>3 to 5 minutes</b> of story, narrated, with captions</li>
+        <li><b>Runs on your PC.</b> The photo never leaves your computer</li>
+        <li><b>Free.</b> Open-source picture and voice models, no credits</li>
+      </ul>
+    </section>
+
+    <section class="panels">
+      <div class="panel" id="panel1">
+        <h2>Choose their adventure</h2>
+        <p class="lead">Pick the world your child steps into. Claude writes a new story for it every time.</p>
+        <div class="adventures" id="adventures"></div>
+      </div>
+
+      <div class="panel" id="panel2" hidden>
+        <h2>Tell us about your child</h2>
+        <div class="field"><label for="childName">Child's name <small>(first name, or first and last)</small></label><input type="text" id="childName" maxlength="40" placeholder="e.g. Olivia"></div>
+        <div class="field"><label for="pronunciation">How do you say it? <small>(optional)</small></label><input type="text" id="pronunciation" maxlength="40" placeholder="e.g. oh-liv-ee-uh"><small>The narrator reads this spelling, so the name sounds right.</small></div>
+        <div class="field"><label>The hero is a</label><div class="seg" id="heroSeg"></div></div>
+        <div class="field"><label for="age">Age</label><select id="age"></select></div>
+        <div class="field"><label for="voice">Narrator and language</label><select id="voice"></select></div>
+        <div class="field"><label>You are their</label><div class="chips" id="relationChips"></div></div>
+        <div class="field"><label for="fromName">Your name for the dedication <small>(optional)</small></label><input type="text" id="fromName" maxlength="40" placeholder="e.g. Grandpa, Mum and Dad, Aunty Joy"></div>
+      </div>
+
+      <div class="panel" id="panel3" hidden>
+        <h2>What's the occasion?</h2>
+        <div class="occasions" id="occasions"></div>
+        <div class="field"><label for="occasionNote">Anything about the occasion? <small>(optional)</small></label><input type="text" id="occasionNote" maxlength="120" placeholder="e.g. turning 7 on Saturday, or learned to ride a bike"></div>
+        <div class="field"><label for="details">Little details to weave in <small>(optional)</small></label><textarea id="details" rows="3" maxlength="600" placeholder="favourite colour is green&#10;has a dog called Biscuit&#10;loves pancakes"></textarea><small>Pets, toys, friends, favourite foods. Claude puts a few of them in the story.</small></div>
+      </div>
+
+      <div class="panel" id="panel4" hidden>
+        <h2>Upload their photo</h2>
+        <p class="lead">One clear, front-facing photo of their face is all Claude needs.</p>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*" hidden>
+          <span id="dropText"><b>Drop a photo here</b> or click to choose one<br><small>jpg, png or webp. On iPhone, photos convert on upload.</small></span>
+          <div class="upbar" id="upbar"><div></div></div>
+        </label>
+        <ul class="tips">
+          <li class="good">Bright, natural light</li>
+          <li class="good">Only one child in the photo</li>
+          <li class="good">Face to the camera, hair visible</li>
+          <li class="bad">No sunglasses or hands over the face</li>
+        </ul>
+        <label class="switch consent"><input type="checkbox" id="consent"><span></span>I confirm I have permission to use this child's photo to make their movie.</label>
+
+        <h2>Options</h2>
+        <div class="field"><label>Length</label><div class="seg" id="lengthSeg"></div></div>
+        <div class="field"><label>Where will you watch it?</label><div class="seg" id="formatSeg"></div></div>
+        <div class="field"><label>Picture choices per scene</label><div class="seg" id="variantSeg"></div><small>More choices give Claude better pictures to pick from, and take longer to draw.</small></div>
+        <label class="switch"><input type="checkbox" id="captions" checked><span></span>Show the words on screen (helps early readers)</label>
+        <div class="field"><label for="changes">Anything else? <small>One request per line</small></label><textarea id="changes" rows="3" placeholder="make it a bedtime story with a calm ending&#10;include her little brother Max"></textarea></div>
+      </div>
+
+      <div class="panel" id="panel5" hidden>
+        <div id="handoff"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="dock" id="dock">
+    <div class="dock-msg"><b id="dockTitle">New story</b><span id="dockSub">Pick an adventure to start</span></div>
+    <button class="ghost" id="btnBack" hidden>Back</button>
+    <button class="primary" id="btnNext">Next: your child</button>
+  </footer>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/story.js" type="module"></script>
+</body>
+</html>
