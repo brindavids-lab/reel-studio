@@ -117,6 +117,8 @@ def load_pipeline(quality):
         BASE_MODEL, vae=vae, image_encoder=encoder, torch_dtype=dtype, use_safetensors=True, **kwargs
     )
     pipe.load_ip_adapter(ADAPTER_REPO, subfolder="sdxl_models", weight_name=ADAPTER_WEIGHTS)
+    # Older diffusers load the adapter in its file format (fp16). Match the rest of the model.
+    pipe.unet.to(dtype=dtype)
     if quality == "fast":
         pipe.load_lora_weights(LIGHTNING_REPO, weight_name=LIGHTNING_WEIGHTS)
         pipe.fuse_lora()
