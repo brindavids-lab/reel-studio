@@ -126,8 +126,10 @@ def load_pipeline(quality):
     else:
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
 
-    if mode == "gpu":
-        pipe.to(device)
+    if mode in ("gpu", "cpu"):
+        # One dtype for every part: some library versions keep the text encoders in their file format (fp16),
+        # which a CPU cannot run.
+        pipe.to(device, dtype)
     elif mode == "model-offload":
         pipe.enable_model_cpu_offload()
     elif mode == "sequential-offload":
