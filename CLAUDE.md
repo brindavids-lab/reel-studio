@@ -65,7 +65,8 @@ their computer with free open-source models. Nothing is uploaded.
 
 First time only: the engines must be installed. If `node scripts/setup.mjs` says "Story Movie engines not installed",
 ask the person, then run `node scripts/setup.mjs --install-story` (about 15 GB of downloads, 10 to 30 minutes). It
-needs `uv`. An NVIDIA GPU with 6 GB or more is strongly advised. Without one, pictures take many minutes each.
+needs `uv`. An NVIDIA GPU with 6 GB or more is advised. Without one, pictures run on the CPU at 1 to 3 minutes each
+(16 GB of RAM needed).
 
 Work through these steps and keep the page updated with `node scripts/story.mjs status <id> working "<message>" <pct>`.
 

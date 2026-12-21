@@ -61,7 +61,7 @@ if (gpu) {
   const gb = Number(mb) / 1024;
   ok(`NVIDIA GPU: ${name}, ${gb.toFixed(1)} GB (${gb >= 11 ? 'fast' : gb >= 7 ? 'good, about 40 to 90 s per scene picture' : 'works, slow: several minutes per scene picture'})`);
 } else if (mac) ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
-else console.log('  note No NVIDIA GPU found. Story Movie pictures would run on the CPU, which takes many minutes per picture.');
+else console.log('  note No NVIDIA GPU found. Story Movie pictures run on the CPU: 1 to 3 minutes each, with 16 GB of RAM.');
 storyPython() ? ok('Story Movie engines installed (.story-env)') : console.log('  note Story Movie engines not installed yet. Run: node scripts/setup.mjs --install-story');
 
 if (process.argv.includes('--install-story')) installStory();
@@ -81,9 +81,12 @@ function installStory() {
   if (!storyPython() && !step('Creating the Python environment', 'uv', ['venv', STORY_ENV, '--python', '3.11'])) return;
   const py = storyPython();
   const torch = gpu && !mac ? ['--index-url', 'https://download.pytorch.org/whl/cu128'] : [];
-  if (!step('Installing PyTorch' + (torch.length ? ' with NVIDIA CUDA' : ''), 'uv', ['pip', 'install', '--python', py, 'torch', 'torchvision', ...torch])) return;
+  if (!step('Installing PyTorch' + (torch.length ? ' with NVIDIA CUDA' : ''), 'uv', ['pip', 'install', '--python', py, 'torch>=2.6,<2.10', 'torchvision<0.25', ...torch])) return;
   const pkgs = ['diffusers>=0.31', 'transformers>=4.44,<5', 'accelerate', 'safetensors', 'peft>=0.13', 'huggingface_hub', 'opencv-python-headless<5', 'pillow', 'kokoro>=0.9.4', 'soundfile', 'numpy'];
   if (!step('Installing the picture and voice libraries', 'uv', ['pip', 'install', '--python', py, ...pkgs])) return;
+  // Kokoro's English reader needs this language pack. Installing it here stops it trying pip at run time.
+  const spacyModel = 'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl';
+  if (!step('Installing the English language pack for the narrator', 'uv', ['pip', 'install', '--python', py, spacyModel])) return;
   if (process.argv.includes('--skip-models')) return ok('Engines installed. Models download on first use.');
   if (!step('Downloading the narrator voice (about 350 MB)', py, [path.join(ROOT, 'scripts', 'story_voice.py'), '--download'])) return;
   if (!step('Downloading the picture models (about 10 GB)', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download'])) return;

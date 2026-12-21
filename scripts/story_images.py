@@ -45,7 +45,7 @@ def device_plan():
         return "cuda", torch.float16, mode, f"{props.name}, {vram:.1f} GB"
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return "mps", torch.float16, "gpu", "Apple GPU (MPS)"
-    return "cpu", torch.float32, "cpu", "no GPU found, using the CPU (very slow)"
+    return "cpu", torch.bfloat16, "cpu", "no GPU found, using the CPU (very slow)"
 
 
 def find_face(gray, w):
@@ -112,7 +112,7 @@ def load_pipeline(quality):
     device, dtype, mode, _ = device_plan()
     encoder = CLIPVisionModelWithProjection.from_pretrained(ADAPTER_REPO, subfolder="models/image_encoder", torch_dtype=dtype)
     vae = AutoencoderKL.from_pretrained(VAE_MODEL, torch_dtype=dtype)
-    kwargs = {"variant": "fp16"} if dtype == torch.float16 else {}
+    kwargs = {"variant": "fp16"} if dtype != torch.float32 else {}
     pipe = StableDiffusionXLPipeline.from_pretrained(
         BASE_MODEL, vae=vae, image_encoder=encoder, torch_dtype=dtype, use_safetensors=True, **kwargs
     )

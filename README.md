@@ -52,7 +52,7 @@ downloads about 15 GB once (Stable Diffusion XL, an IP-Adapter face model and th
 | NVIDIA GPU, 12 GB or more | 10 to 20 s | about 10 minutes |
 | NVIDIA GPU, 6 to 8 GB | 40 to 90 s (6 GB is the slow end) | 25 to 50 minutes |
 | Mac with Apple chip | 1 to 3 min | 1 to 2 hours |
-| No GPU | 5 minutes or more | not practical |
+| No GPU (16 GB RAM) | 1 to 3 min (tested: 76 s on a 4-core CPU) | 1 to 1.5 hours |
 
 These times are estimates. Your own first run will show the real speed on your machine.
 
