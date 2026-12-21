@@ -9,6 +9,8 @@ import { ROOT, JOBS_DIR, FONTS_DIR, PUBLIC_DIR } from './lib/paths.mjs';
 import { FORMATS, loadStyles, loadFonts } from './lib/config.mjs';
 import { ID_RE, newId, jobDir, readJob, writeJob, updateJob, listJobs } from './lib/jobs.mjs';
 import { probe, ffmpegBin } from './lib/ff.mjs';
+import { stories, loadAdventures, loadStory, sceneImage, VOICES, STORY_FORMATS, LENGTHS } from './lib/stories.mjs';
+import { storyPython } from './lib/py.mjs';
 
 const PORT = Number(process.env.PORT) || 4173;
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv']);
@@ -26,7 +28,11 @@ const MIME = {
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
 };
+const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
 const send = (res, code, body, type = 'application/json; charset=utf-8') => {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -164,6 +170,92 @@ async function handleApi(req, res, url) {
     return send(res, 200, publicJob(updated));
   }
 
+  if (route[0] === 'story-config' || route[0] === 'stories') return handleStoryApi(req, res, url, route);
+
+  return fail(res, 404, 'Unknown endpoint');
+}
+
+/* ---------- Story movies ---------- */
+
+function publicStory(job) {
+  const { id, status, message, progress, settings, changes, revision, output, createdAt, updatedAt, faceWarning, duration } = job;
+  const story = loadStory(id);
+  const dir = stories.dirOf(id);
+  const scenes = story?.scenes?.map((s) => ({ id: s.id, narration: s.narration, image: sceneImage(dir, s) })) ?? [];
+  return { id, status, message, progress, settings, changes, revision, output: Boolean(output), createdAt, updatedAt, faceWarning, duration, title: story?.title || null, scenes };
+}
+
+async function savePhoto(req, dir, name) {
+  const ext = path.extname(name).toLowerCase();
+  if (!IMAGE_EXT.has(ext)) throw Object.assign(new Error('Use a jpg, png or webp photo.'), { code: 400 });
+  const body = await new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 30 << 20) reject(Object.assign(new Error('That photo is over 30 MB.'), { code: 413 }));
+      else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+  if (!body.length) throw Object.assign(new Error('The photo was empty.'), { code: 400 });
+  for (const f of fs.readdirSync(dir)) if (/^photo\./.test(f)) fs.rmSync(path.join(dir, f));
+  const file = 'photo' + (ext === '.jpeg' ? '.jpg' : ext);
+  fs.writeFileSync(path.join(dir, file), body);
+  return file;
+}
+
+async function handleStoryApi(req, res, url, route) {
+  if (req.method === 'GET' && route[0] === 'story-config') {
+    return send(res, 200, { adventures: loadAdventures(), voices: VOICES, formats: STORY_FORMATS, lengths: LENGTHS, engines: Boolean(storyPython()), ffmpeg: Boolean(ffmpegBin()) });
+  }
+  const id = route[1];
+  if (id && !stories.exists(id)) return fail(res, 404, 'No such story');
+
+  if (req.method === 'GET' && !id) return send(res, 200, stories.list().map(publicStory));
+  if (req.method === 'GET' && id && !route[2]) return send(res, 200, publicStory(stories.read(id)));
+
+  try {
+    // New story: raw photo bytes in the body, file name in ?name=
+    if (req.method === 'POST' && !id) {
+      const newIdValue = newId();
+      const dir = stories.dirOf(newIdValue);
+      fs.mkdirSync(dir, { recursive: true });
+      let photo;
+      try {
+        photo = await savePhoto(req, dir, url.searchParams.get('name') || 'photo.jpg');
+      } catch (err) {
+        fs.rmSync(dir, { recursive: true, force: true });
+        throw err;
+      }
+      const job = stories.write({
+        id: newIdValue, createdAt: new Date().toISOString(), photo, status: 'draft', message: '', progress: 0,
+        revision: 0, settings: {}, changes: [], output: null,
+      });
+      return send(res, 201, publicStory(job));
+    }
+    if (req.method === 'POST' && route[2] === 'photo') {
+      const photo = await savePhoto(req, stories.dirOf(id), url.searchParams.get('name') || 'photo.jpg');
+      return send(res, 200, publicStory(stories.update(id, { photo, faceWarning: null })));
+    }
+    if (req.method === 'POST' && route[2] === 'submit') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const s = body.settings && typeof body.settings === 'object' ? body.settings : {};
+      if (!loadAdventures().some((a) => a.id === s.adventureId)) return fail(res, 400, 'Pick an adventure first');
+      if (!String(s.childName || '').trim()) return fail(res, 400, "Add your child's name");
+      if (!s.consent) return fail(res, 400, 'Tick the box to confirm you have permission to use this photo');
+      const job = stories.read(id);
+      const changes = Array.isArray(body.changes) ? body.changes.map(String).map((x) => x.trim()).filter(Boolean).slice(0, 50) : [];
+      const updated = stories.update(id, {
+        settings: s, changes, revision: (job.revision || 0) + 1, status: 'submitted', message: 'Waiting for Claude', progress: 0,
+        submittedAt: new Date().toISOString(),
+      });
+      return send(res, 200, publicStory(updated));
+    }
+  } catch (err) {
+    return fail(res, err.code || 400, err instanceof SyntaxError ? 'Invalid JSON' : err.message);
+  }
   return fail(res, 404, 'Unknown endpoint');
 }
 
@@ -190,6 +282,19 @@ const server = http.createServer(async (req, res) => {
       return serveFile(req, res, file, { download: m[2] === 'download' ? nice : undefined });
     }
 
+    // Story media: /stories/<id>/photo | face | output | download | image/<file>
+    const sm = /^\/stories\/([a-z0-9]+)\/(photo|face|output|download|image\/(scene-\d{2}-[a-d]\.png))$/.exec(url.pathname);
+    if (sm) {
+      if (!stories.exists(sm[1])) return fail(res, 404, 'No such story');
+      const job = stories.read(sm[1]);
+      const relFile = { photo: job.photo, face: 'face.png', output: job.output, download: job.output }[sm[2]] || (sm[3] && `images/${sm[3]}`);
+      if (!relFile) return fail(res, 404, 'Not ready');
+      const file = safeJoin(stories.dirOf(job.id), relFile);
+      if (!file) return fail(res, 403, 'Forbidden');
+      const nice = `${(job.settings?.childName || 'story').trim()} story movie.mp4`;
+      return serveFile(req, res, file, { download: sm[2] === 'download' ? nice : undefined });
+    }
+
     if (url.pathname.startsWith('/fonts/')) {
       const file = safeJoin(FONTS_DIR, decodeURIComponent(url.pathname.slice(7)));
       return file && path.extname(file) === '.ttf' ? serveFile(req, res, file) : fail(res, 404, 'Not found');
@@ -214,7 +319,8 @@ function listen(port, attemptsLeft = 10) {
     const address = `http://localhost:${port}`;
     console.log(`\nReel Studio is running at ${address}\n`);
     if (!ffmpegBin()) console.log('Heads up: ffmpeg was not found. The page will open, but rendering needs it. Run: node scripts/setup.mjs\n');
-    console.log('Waiting for you in the browser. When you press "Send to Claude", ask Claude: "edit my reel".\n');
+    console.log('Waiting for you in the browser. When you press "Send to Claude", ask Claude: "edit my reel".');
+    console.log(`Story movies for kids: ${address}/story.html  (then ask Claude: "make my story movie")\n`);
     if (process.argv.includes('--open')) {
       const [cmd, args] =
         process.platform === 'win32' ? ['cmd', ['/c', 'start', '', address]] : process.platform === 'darwin' ? ['open', [address]] : ['xdg-open', [address]];
@@ -224,4 +330,5 @@ function listen(port, attemptsLeft = 10) {
 }
 
 fs.mkdirSync(JOBS_DIR, { recursive: true });
+fs.mkdirSync(stories.base, { recursive: true });
 listen(PORT);

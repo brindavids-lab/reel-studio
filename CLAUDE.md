@@ -17,6 +17,8 @@ Everything runs on their machine. Nothing is uploaded anywhere.
 4. Start the app in the background: `node server.mjs --open`. It prints a `http://localhost:<port>` address
    (4173 unless taken). Tell the person to use that page. There are no npm packages to install.
 5. Tell them: pick a video and a style, press **Send to Claude**, then come back and say "edit my reel".
+6. For story movies for kids, the page is `http://localhost:<port>/story.html`. It needs the extra engines from
+   `node scripts/setup.mjs --install-story` (see the Story Movie section).
 
 If ffmpeg was installed in a place that is not on PATH, set `FFMPEG_DIR` to its folder.
 
@@ -53,6 +55,88 @@ step 1. You normally only need to redo steps 5 to 8, keeping the existing `words
 
 `node scripts/jobs.mjs wait` blocks until a job is submitted and then prints its id. Run it in the background if the
 person wants you to start the moment they press the button.
+
+## Story Movie: when the person says "make my story movie"
+
+The page at `/story.html` lets a parent pick one of eight adventures (`config/adventures.json`), enter their child's
+name, age, occasion and a few details, upload one photo, and press **Send to Claude**. You write the story, draw every
+scene with the child's face, record a narrator, and build a 3 to 5 minute animated storybook movie. Everything runs on
+their computer with free open-source models. Nothing is uploaded.
+
+First time only: the engines must be installed. If `node scripts/setup.mjs` says "Story Movie engines not installed",
+ask the person, then run `node scripts/setup.mjs --install-story` (about 15 GB of downloads, 10 to 30 minutes). It
+needs `uv`. An NVIDIA GPU with 6 GB or more is advised. Without one, pictures run on the CPU at 1 to 3 minutes each
+(16 GB of RAM needed).
+
+Work through these steps and keep the page updated with `node scripts/story.mjs status <id> working "<message>" <pct>`.
+
+1. **Find the job.** `node scripts/story.mjs next` prints the oldest submitted story. Then
+   `node scripts/story.mjs brief <id>` prints everything you need: settings, the adventure with its story beats, the
+   target scene count and word count, the format and the narrator voice. Read `changes` (one request per line).
+2. **Say you started.** `node scripts/story.mjs status <id> working "Writing the story" 5`
+3. **Look at the photo** (the `photo` path in the brief). Write a short, neutral `hero` description of what you see:
+   apparent age, hair colour and style, eye colour, skin tone, glasses, plus the adventure's `outfit`. Example:
+   `"a 6 year old boy with short curly brown hair and brown eyes, wearing a khaki explorer jacket and a small backpack"`.
+   Never guess or mention anything beyond visible appearance.
+4. **Write the story** to `stories/<id>/story.json` (schema below). This is where your judgement matters most.
+   - Hit the target from the brief: 3 min is about 16 scenes and 380 words, 4 min about 21 scenes and 500 words,
+     5 min about 26 scenes and 630 words. Keep to 5 minutes at most.
+   - Follow the adventure's beats loosely. The child is the hero and solves the problem with kindness, courage or a
+     clever idea. Use their first name often. Gentle peril only, no violence, nothing scary. A warm, satisfying ending.
+   - Match the age: short sentences (under 20 words) for ages 2 to 5, a little richer for 8 and up.
+   - Weave in the occasion (a birthday party at the end, a Christmas gift, a bedtime ending), the `occasionNote` and
+     two or three of the `details` (pets, toys, favourite food). Put the relationship in the `dedication`, for example
+     `"Happy 7th birthday, Josh! Love, Grandpa"`, using `fromName`.
+   - Write narration in the narrator's language (see `voice.lang` in the brief).
+5. **Record the narrator.** `node scripts/story-voice.mjs <id>` (a minute or two). It prints the movie length. If it is
+   outside the chosen length by more than 30 seconds, edit the narration and run it again.
+6. **Check the face crop.** `node scripts/story-images.mjs <id> --face-only` saves `stories/<id>/face.png`. Read it. It
+   must show the child's whole face, centred. If it does not, look at the photo, set `"faceBox": [x, y, size]` (the
+   face's top-left corner and width in photo pixels) in `story.json`, and run it again.
+7. **Draw the scenes.** `node scripts/story-images.mjs <id>` draws `settings.variants` pictures per scene. This is the
+   long step (about 1 minute per picture on a 6 to 8 GB GPU), so run it in the background and check the page progress.
+   For a quick layout check before the real pictures, `--engine draft` makes placeholder cards in seconds.
+8. **Choose the pictures.** Read the images in `stories/<id>/images/` (`scene-03-a.png`, `scene-03-b.png`...). For each
+   scene set `"image"` in `story.json` to the best one: it looks like the child (compare with `face.png`), the hands and
+   faces are clean, there is no stray text, and it matches the narration. Redraw bad scenes with a new seed:
+   `node scripts/story-images.mjs <id> --scenes 4,9 --seed 2`. If the likeness is weak everywhere, try `--face 0.75`.
+   If the result is stiff or copies the photo too much, try `--face 0.45`.
+9. **Render.** `node scripts/story-render.mjs <id>` writes `stories/<id>/output/movie-r<revision>.mp4` and sets the
+   story to `done`. On failure it sets `error` and exits non-zero. Fix the cause and run it again.
+10. **Check your work.** `node scripts/story.mjs frame <id> <seconds>` at the title (3), two mid-story captions and the
+   end card (the last 4 seconds). Read the stills. Confirm the text is readable and inside the frame.
+11. **Tell the person it is ready** to download on the page. Say what you made, and anything you could not do.
+
+If the person sends changes later (the story comes back as `submitted` with a higher `revision`), read `changes`. Edit
+`story.json` and redo only what is needed: narration changes need step 5, picture complaints need step 8 with the
+named scenes, then always render again.
+
+### `story.json` schema
+
+```json
+{
+  "title": "Josh and the Lost Dinosaur Valley",
+  "hero": "a 6 year old boy with short curly brown hair, wearing a khaki explorer jacket",
+  "dedication": "Happy 6th birthday, Josh! Love, Grandpa",
+  "scenes": [
+    { "id": 1, "narration": "Josh loved exploring...", "prompt": "{hero} peeking behind a huge waterfall, wide shot", "motion": "in" },
+    { "id": 2, "narration": "...", "prompt": "a baby dinosaur crying under a giant leaf", "hero": false, "image": "scene-02-b.png" }
+  ]
+}
+```
+
+- **scenes[].narration**: what the narrator says. 1 to 3 sentences, 15 to 35 words.
+- **scenes[].prompt**: the picture, under 50 words. Put `{hero}` where the child appears (it is replaced by `hero`).
+  Describe the action, setting and camera (close-up, wide shot). The adventure's art style is added for you. Set
+  `"hero": false` for scenes without the child.
+- **scenes[].motion**: camera move, one of `in`, `out`, `left`, `right`, `up`, `down`, `still`. Optional, it varies by
+  itself. **scenes[].pause**: extra seconds of quiet after the narration. **scenes[].image**: the chosen picture.
+- Optional: `kicker` (title card line, default "A story starring <name>"), `starring`, `theEnd`, `cover` and
+  `endScene` (scene ids for the title and end pictures), `voice`, `speed` (default 0.92), `faceScale`, `faceBox`,
+  `style` (replaces the adventure's art style), `negative`.
+
+Music: the movie gets a soft generated music bed. A family's own track wins if it exists at `stories/<id>/music.mp3`,
+`music/<adventureId>.mp3` or `music/default.mp3` (any of mp3, wav, m4a, ogg, flac).
 
 ## `edit.json` schema
 
@@ -97,6 +181,10 @@ A missing font or colour means "use the style's default".
 - `public/`: the web page. `server.mjs`: the local server.
 - `jobs/<id>/`: one folder per video with `source.*`, `job.json`, `words.json`, `edit.json`, `captions.ass`, `output/`.
   This folder is git-ignored. Never commit or upload it.
+- Story Movie: `public/story.*` (page), `config/adventures.json`, `scripts/story*.mjs`, `scripts/story_images.py` and
+  `scripts/story_voice.py` (the local models), `lib/stories.mjs`, `lib/music.mjs`. `stories/<id>/` holds `photo.jpg`,
+  `face.png`, `story.json`, `voice.json`, `images/`, `voice/`, `output/`. `stories/` and `.story-env/` are git-ignored.
+  Never commit or upload them. A child's photo is private.
 
 ## Adding a style or a font
 
@@ -108,5 +196,6 @@ A missing font or colour means "use the style's default".
 ## Rules
 
 - Never claim a render succeeded without the `Done:` line from `render.mjs`.
-- Do not send the person's video, audio or transcript to any outside service.
+- Do not send the person's video, audio or transcript to any outside service. The same goes for a child's photo, name
+  and story: the picture and voice models run on this computer and only download model files.
 - The server only listens on 127.0.0.1. Do not change that.
