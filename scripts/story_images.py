@@ -28,6 +28,8 @@ LIGHTNING_WEIGHTS = "sdxl_lightning_8step_lora.safetensors"
 LIGHT_MODEL = os.environ.get("STORY_LIGHT_MODEL", "Lykon/dreamshaper-8")
 LIGHT_ADAPTER_WEIGHTS = "ip-adapter-plus-face_sd15.safetensors"
 LCM_REPO = "latent-consistency/lcm-lora-sdv1-5"
+# Only the safetensors copy of the face encoder; the repo also holds a 2.5 GB pytorch_model.bin duplicate.
+ENCODER_FILES = ["models/image_encoder/config.json", "models/image_encoder/model.safetensors"]
 DEFAULT_NEGATIVE = (
     "text, watermark, logo, signature, extra fingers, extra limbs, deformed hands, blurry, lowres, "
     "jpeg artifacts, scary, horror, violence, photo of adult, frame, border"
@@ -202,7 +204,7 @@ def download(model):
         log("Downloading the SDXL picture models once. This is about 10 GB, so it takes a while.")
         snapshot_download(BASE_MODEL, allow_patterns=["*.json", "*.txt", "*fp16.safetensors", "tokenizer*/*"])
         snapshot_download(VAE_MODEL, allow_patterns=["*.json", "*.safetensors"])
-        snapshot_download(ADAPTER_REPO, allow_patterns=["models/image_encoder/*", f"sdxl_models/{ADAPTER_WEIGHTS}"])
+        snapshot_download(ADAPTER_REPO, allow_patterns=[*ENCODER_FILES, f"sdxl_models/{ADAPTER_WEIGHTS}"])
         hf_hub_download(LIGHTNING_REPO, LIGHTNING_WEIGHTS)
     if model in ("light", "all"):
         log("Downloading the light picture models once. This is about 5 GB.")
@@ -214,7 +216,7 @@ def download(model):
                 "text_encoder/model.safetensors",
             ],
         )
-        snapshot_download(ADAPTER_REPO, allow_patterns=["models/image_encoder/*", f"models/{LIGHT_ADAPTER_WEIGHTS}"])
+        snapshot_download(ADAPTER_REPO, allow_patterns=[*ENCODER_FILES, f"models/{LIGHT_ADAPTER_WEIGHTS}"])
         snapshot_download(LCM_REPO, allow_patterns=["*.safetensors", "*.json"])
     log("Picture models ready.")
 
