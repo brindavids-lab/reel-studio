@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Draws the scenes of a story movie.
 //   node scripts/story-images.mjs <id> [--scenes 3,7] [--missing] [--variants 2] [--seed 2] [--quality fast|best]
-//                                     [--face 0.6] [--engine sdxl|draft] [--face-only]
+//                                     [--face 0.6] [--engine sdxl|draft] [--model auto|sdxl|light] [--face-only]
+// --model light uses the smaller DreamShaper 8 engine (chosen by itself on Intel Macs).
 // --face-only saves face.png (the crop the face model sees) and stops, so it can be checked first.
 // sdxl (default): Stable Diffusion XL with the child's face, on this computer. Needs: node scripts/setup.mjs --install-story
 // draft: plain placeholder cards, made in seconds, to check timing and layout before the real pictures.
@@ -80,6 +81,7 @@ try {
       faceScale: Number(opt('face', story.faceScale ?? 0.6)),
       negative: story.negative,
       faceBox: story.faceBox,
+      model: opt('model', story.model || 'auto'),
     };
     const file = path.join(dir, 'images-job.json');
     fs.writeFileSync(file, JSON.stringify(input, null, 2));

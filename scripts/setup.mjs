@@ -3,6 +3,7 @@
 //   node scripts/setup.mjs                       check only
 //   node scripts/setup.mjs --install-transcriber warm up the speech-to-text engine (downloads ~1 GB once)
 //   node scripts/setup.mjs --install-story       install the free picture and voice engines for Story Movie (~15 GB once)
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT, STORY_ENV } from '../lib/paths.mjs';
@@ -60,7 +61,8 @@ if (gpu) {
   const [name, mb] = gpu.split('\n')[0].split(',').map((x) => x.trim());
   const gb = Number(mb) / 1024;
   ok(`NVIDIA GPU: ${name}, ${gb.toFixed(1)} GB (${gb >= 11 ? 'fast' : gb >= 7 ? 'good, about 40 to 90 s per scene picture' : 'works, slow: several minutes per scene picture'})`);
-} else if (mac) ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
+} else if (mac && process.arch === 'arm64') ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
+else if (mac) console.log('  note Intel Mac: Story Movie uses the light picture engine on the CPU, about 2 minutes per picture.');
 else console.log('  note No NVIDIA GPU found. Story Movie pictures run on the CPU: 1 to 3 minutes each, with 16 GB of RAM.');
 storyPython() ? ok('Story Movie engines installed (.story-env)') : console.log('  note Story Movie engines not installed yet. Run: node scripts/setup.mjs --install-story');
 
@@ -81,15 +83,23 @@ function installStory() {
   if (!storyPython() && !step('Creating the Python environment', 'uv', ['venv', STORY_ENV, '--python', '3.11'])) return;
   const py = storyPython();
   const torch = gpu && !mac ? ['--index-url', 'https://download.pytorch.org/whl/cu128'] : [];
-  if (!step('Installing PyTorch' + (torch.length ? ' with NVIDIA CUDA' : ''), 'uv', ['pip', 'install', '--python', py, 'torch>=2.6,<2.10', 'torchvision<0.25', ...torch])) return;
-  const pkgs = ['diffusers>=0.31', 'transformers>=4.44,<5', 'accelerate', 'safetensors', 'peft>=0.13', 'huggingface_hub', 'opencv-python-headless<5', 'pillow', 'kokoro>=0.9.4', 'soundfile', 'numpy'];
-  if (!step('Installing the picture and voice libraries', 'uv', ['pip', 'install', '--python', py, ...pkgs])) return;
+  // Intel Macs: PyTorch stopped at 2.2, so the libraries are held to versions that still work with it.
+  const intelMac = mac && process.arch === 'x64';
+  const torchPkgs = intelMac ? ['torch==2.2.2', 'torchvision==0.17.2', 'numpy<2'] : ['torch>=2.6,<2.10', 'torchvision<0.25'];
+  if (!step('Installing PyTorch' + (torch.length ? ' with NVIDIA CUDA' : ''), 'uv', ['pip', 'install', '--python', py, ...torchPkgs, ...torch])) return;
+  const constraints = path.join(STORY_ENV, 'constraints.txt');
+  fs.writeFileSync(constraints, torchPkgs.join('\n') + '\n');
+  const pkgs = intelMac
+    ? ['diffusers==0.30.3', 'transformers>=4.44,<4.50', 'accelerate<1.0', 'safetensors', 'peft<0.14', 'huggingface_hub', 'opencv-python-headless<4.11', 'pillow', 'kokoro>=0.9.4', 'soundfile']
+    : ['diffusers>=0.31', 'transformers>=4.44,<5', 'accelerate', 'safetensors', 'peft>=0.13', 'huggingface_hub', 'opencv-python-headless<5', 'pillow', 'kokoro>=0.9.4', 'soundfile', 'numpy'];
+  if (!step('Installing the picture and voice libraries', 'uv', ['pip', 'install', '--python', py, '-c', constraints, ...pkgs])) return;
   // Kokoro's English reader needs this language pack. Installing it here stops it trying pip at run time.
   const spacyModel = 'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl';
-  if (!step('Installing the English language pack for the narrator', 'uv', ['pip', 'install', '--python', py, spacyModel])) return;
+  if (!step('Installing the English language pack for the narrator', 'uv', ['pip', 'install', '--python', py, '-c', constraints, spacyModel])) return;
   if (process.argv.includes('--skip-models')) return ok('Engines installed. Models download on first use.');
   if (!step('Downloading the narrator voice (about 350 MB)', py, [path.join(ROOT, 'scripts', 'story_voice.py'), '--download'])) return;
-  if (!step('Downloading the picture models (about 10 GB)', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download'])) return;
+  const model = intelMac ? 'light' : 'sdxl';
+  if (!step(`Downloading the picture models (${intelMac ? 'light engine, about 5 GB' : 'about 10 GB'})`, py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download', '--model', model])) return;
   step('Checking the GPU', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--check']);
   ok('Story Movie engines ready');
 }

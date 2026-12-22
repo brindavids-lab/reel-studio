@@ -101,6 +101,8 @@ Work through these steps and keep the page updated with `node scripts/story.mjs 
    faces are clean, there is no stray text, and it matches the narration. Redraw bad scenes with a new seed:
    `node scripts/story-images.mjs <id> --scenes 4,9 --seed 2`. If the likeness is weak everywhere, try `--face 0.75`.
    If the result is stiff or copies the photo too much, try `--face 0.45`.
+   Intel Macs use the light engine (DreamShaper 8, chosen by itself; force it anywhere with `--model light`). It
+   follows prompts less closely: keep prompts short, put the main action first, and expect to redraw more scenes.
 9. **Render.** `node scripts/story-render.mjs <id>` writes `stories/<id>/output/movie-r<revision>.mp4` and sets the
    story to `done`. On failure it sets `error` and exits non-zero. Fix the cause and run it again.
 10. **Check your work.** `node scripts/story.mjs frame <id> <seconds>` at the title (3), two mid-story captions and the
@@ -133,7 +135,7 @@ named scenes, then always render again.
   itself. **scenes[].pause**: extra seconds of quiet after the narration. **scenes[].image**: the chosen picture.
 - Optional: `kicker` (title card line, default "A story starring <name>"), `starring`, `theEnd`, `cover` and
   `endScene` (scene ids for the title and end pictures), `voice`, `speed` (default 0.92), `faceScale`, `faceBox`,
-  `style` (replaces the adventure's art style), `negative`.
+  `style` (replaces the adventure's art style), `negative`, `model` (`auto`, `sdxl` or `light`).
 
 Music: the movie gets a soft generated music bed. A family's own track wins if it exists at `stories/<id>/music.mp3`,
 `music/<adventureId>.mp3` or `music/default.mp3` (any of mp3, wav, m4a, ogg, flac).

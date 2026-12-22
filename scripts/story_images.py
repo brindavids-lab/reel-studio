@@ -1,13 +1,18 @@
-"""Draws the scenes of a story movie on this computer with Stable Diffusion XL and an IP-Adapter face model.
+"""Draws the scenes of a story movie on this computer with an IP-Adapter face model and one of two engines:
+
+  sdxl   Stable Diffusion XL with SDXL-Lightning. Best pictures. For NVIDIA cards, Apple chips and modern CPUs.
+  light  DreamShaper 8 (Stable Diffusion 1.5) with LCM-LoRA. About 4 times less work per picture and half the
+         memory. Chosen by itself on Intel Macs, where SDXL is far too slow.
 
 Called by scripts/story-images.mjs. Reads a JSON job from argv[1]:
   { "dir": "...", "photo": "...", "scenes": [{ "id": 1, "prompt": "...", "hero": true }], "variants": 1,
-    "seed": 1, "width": 1344, "height": 768, "quality": "fast", "faceScale": 0.6, "negative": "..." }
+    "seed": 1, "width": 1344, "height": 768, "quality": "fast", "faceScale": 0.6, "negative": "...", "model": "auto" }
 Writes <dir>/face.png and <dir>/images/scene-XX-a.png (b, c for extra variants).
 Prints "PROGRESS <done> <total> <file>" after each image so the caller can update the page.
 
-  python story_images.py --download    fetches every model once (about 10 GB) and exits
-  python story_images.py --check       prints the GPU and the memory plan and exits
+  python story_images.py --download [--model sdxl|light]   fetches the models once and exits
+  python story_images.py --check                           prints the GPU, the engine and the memory plan
+The STORY_MODEL environment variable (sdxl or light) overrides the automatic choice.
 """
 
 import json
@@ -20,6 +25,11 @@ ADAPTER_REPO = "h94/IP-Adapter"
 ADAPTER_WEIGHTS = "ip-adapter-plus-face_sdxl_vit-h.safetensors"
 LIGHTNING_REPO = "ByteDance/SDXL-Lightning"
 LIGHTNING_WEIGHTS = "sdxl_lightning_8step_lora.safetensors"
+LIGHT_MODEL = os.environ.get("STORY_LIGHT_MODEL", "Lykon/dreamshaper-8")
+LIGHT_ADAPTER_WEIGHTS = "ip-adapter-plus-face_sd15.safetensors"
+LCM_REPO = "latent-consistency/lcm-lora-sdv1-5"
+# Only the safetensors copy of the face encoder; the repo also holds a 2.5 GB pytorch_model.bin duplicate.
+ENCODER_FILES = ["models/image_encoder/config.json", "models/image_encoder/model.safetensors"]
 DEFAULT_NEGATIVE = (
     "text, watermark, logo, signature, extra fingers, extra limbs, deformed hands, blurry, lowres, "
     "jpeg artifacts, scary, horror, violence, photo of adult, frame, border"
@@ -46,6 +56,27 @@ def device_plan():
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return "mps", torch.float16, "gpu", "Apple GPU (MPS)"
     return "cpu", torch.bfloat16, "cpu", "no GPU found, using the CPU (very slow)"
+
+
+def pick_model(requested="auto"):
+    """sdxl or light. Intel Macs get light: no usable GPU, and their CPUs run SDXL at hours per picture."""
+    import platform
+
+    choice = os.environ.get("STORY_MODEL") or requested or "auto"
+    if choice in ("sdxl", "light"):
+        return choice
+    device = device_plan()[0]
+    if device == "cpu" and sys.platform == "darwin" and platform.machine() == "x86_64":
+        return "light"
+    return "sdxl"
+
+
+def picture_size(model, width, height):
+    """The light engine draws at about 768 px wide (its native scale). Sizes are kept to multiples of 8."""
+    if model != "light":
+        return width, height
+    scale = 768 / max(width, height)
+    return int(width * scale) // 8 * 8, int(height * scale) // 8 * 8
 
 
 def find_face(gray, w):
@@ -104,6 +135,18 @@ def crop_face(photo, out_file, box=None):
     return crop, found
 
 
+def place(pipe, device, dtype, mode):
+    if mode in ("gpu", "cpu"):
+        # One dtype for every part: some library versions keep the text encoders in their file format (fp16),
+        # which a CPU cannot run.
+        pipe.to(device, dtype)
+    elif mode == "model-offload":
+        pipe.enable_model_cpu_offload()
+    elif mode == "sequential-offload":
+        pipe.enable_sequential_cpu_offload()
+    pipe.enable_vae_tiling()
+
+
 def load_pipeline(quality):
     import torch
     from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, EulerDiscreteScheduler, StableDiffusionXLPipeline
@@ -117,41 +160,82 @@ def load_pipeline(quality):
         BASE_MODEL, vae=vae, image_encoder=encoder, torch_dtype=dtype, use_safetensors=True, **kwargs
     )
     pipe.load_ip_adapter(ADAPTER_REPO, subfolder="sdxl_models", weight_name=ADAPTER_WEIGHTS)
+    # Older diffusers load the adapter in its file format (fp16). Match the rest of the model.
+    pipe.unet.to(dtype=dtype)
     if quality == "fast":
         pipe.load_lora_weights(LIGHTNING_REPO, weight_name=LIGHTNING_WEIGHTS)
         pipe.fuse_lora()
         pipe.scheduler = EulerDiscreteScheduler.from_config(pipe.scheduler.config, timestep_spacing="trailing")
     else:
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
-
-    if mode == "gpu":
-        pipe.to(device)
-    elif mode == "model-offload":
-        pipe.enable_model_cpu_offload()
-    elif mode == "sequential-offload":
-        pipe.enable_sequential_cpu_offload()
-    pipe.enable_vae_tiling()
+    place(pipe, device, dtype, mode)
     return pipe, device
 
 
-def download():
+def load_light_pipeline(quality):
+    import torch
+    from diffusers import DPMSolverMultistepScheduler, LCMScheduler, StableDiffusionPipeline
+    from transformers import CLIPVisionModelWithProjection
+
+    device, dtype, mode, _ = device_plan()
+    if device == "cpu":
+        dtype = torch.float32  # older CPUs run float32 natively and the light engine fits in memory with it
+    encoder = CLIPVisionModelWithProjection.from_pretrained(ADAPTER_REPO, subfolder="models/image_encoder", torch_dtype=dtype)
+    pipe = StableDiffusionPipeline.from_pretrained(
+        LIGHT_MODEL, image_encoder=encoder, torch_dtype=dtype, use_safetensors=True,
+        safety_checker=None, requires_safety_checker=False,
+    )
+    pipe.load_ip_adapter(ADAPTER_REPO, subfolder="models", weight_name=LIGHT_ADAPTER_WEIGHTS)
+    pipe.unet.to(dtype=dtype)
+    if quality == "fast":
+        pipe.load_lora_weights(LCM_REPO)
+        pipe.fuse_lora()
+        pipe.scheduler = LCMScheduler.from_config(pipe.scheduler.config)
+    else:
+        pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
+    place(pipe, device, dtype, "gpu" if mode in ("model-offload", "sequential-offload") else mode)
+    return pipe, device
+
+
+def download(model):
     from huggingface_hub import hf_hub_download, snapshot_download
 
-    log("Downloading the picture models once. This is about 10 GB, so it takes a while.")
-    snapshot_download(BASE_MODEL, allow_patterns=["*.json", "*.txt", "*fp16.safetensors", "tokenizer*/*"])
-    snapshot_download(VAE_MODEL, allow_patterns=["*.json", "*.safetensors"])
-    snapshot_download(ADAPTER_REPO, allow_patterns=["models/image_encoder/*", f"sdxl_models/{ADAPTER_WEIGHTS}"])
-    hf_hub_download(LIGHTNING_REPO, LIGHTNING_WEIGHTS)
+    if model in ("sdxl", "all"):
+        log("Downloading the SDXL picture models once. This is about 10 GB, so it takes a while.")
+        snapshot_download(BASE_MODEL, allow_patterns=["*.json", "*.txt", "*fp16.safetensors", "tokenizer*/*"])
+        snapshot_download(VAE_MODEL, allow_patterns=["*.json", "*.safetensors"])
+        snapshot_download(ADAPTER_REPO, allow_patterns=[*ENCODER_FILES, f"sdxl_models/{ADAPTER_WEIGHTS}"])
+        hf_hub_download(LIGHTNING_REPO, LIGHTNING_WEIGHTS)
+    if model in ("light", "all"):
+        log("Downloading the light picture models once. This is about 5 GB.")
+        snapshot_download(
+            LIGHT_MODEL,
+            allow_patterns=[
+                "model_index.json", "scheduler/*", "tokenizer/*", "*/config.json",
+                "unet/diffusion_pytorch_model.safetensors", "vae/diffusion_pytorch_model.safetensors",
+                "text_encoder/model.safetensors",
+            ],
+        )
+        snapshot_download(ADAPTER_REPO, allow_patterns=[*ENCODER_FILES, f"models/{LIGHT_ADAPTER_WEIGHTS}"])
+        snapshot_download(LCM_REPO, allow_patterns=["*.safetensors", "*.json"])
     log("Picture models ready.")
+
+
+def arg(name, default=None):
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+    return default
 
 
 def main():
     if "--check" in sys.argv:
         _, _, mode, name = device_plan()
-        log(f"GPU: {name}. Memory plan: {mode}.")
+        log(f"GPU: {name}. Picture engine: {pick_model()}. Memory plan: {mode}.")
         return
     if "--download" in sys.argv:
-        download()
+        download(arg("--model") or pick_model())
         return
     if "--face-only" in sys.argv:
         job = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -169,10 +253,16 @@ def main():
     log("FACE found" if found else "FACE missing (no clear face in the photo, using the centre of the picture)")
 
     device, _, mode, name = device_plan()
-    log(f"Using {name} ({mode}).")
+    model = pick_model(job.get("model", "auto"))
+    log(f"Using {name} ({mode}), picture engine: {model}.")
     quality = job.get("quality", "fast")
-    pipe, device = load_pipeline(quality)
-    steps, guidance = (8, 0.0) if quality == "fast" else (30, 6.0)
+    if model == "light":
+        pipe, device = load_light_pipeline(quality)
+        steps, guidance = (6, 1.0) if quality == "fast" else (25, 6.5)
+    else:
+        pipe, device = load_pipeline(quality)
+        steps, guidance = (8, 0.0) if quality == "fast" else (30, 6.0)
+    width, height = picture_size(model, int(job["width"]), int(job["height"]))
 
     variants = max(1, min(4, int(job.get("variants", 1))))
     total = len(job["scenes"]) * variants
@@ -185,12 +275,12 @@ def main():
             generator = torch.Generator("cpu").manual_seed(seed)
             image = pipe(
                 prompt=scene["prompt"],
-                negative_prompt=negative if guidance > 0 else None,
+                negative_prompt=negative if guidance > 1 else None,
                 ip_adapter_image=face,
                 num_inference_steps=steps,
                 guidance_scale=guidance,
-                width=int(job["width"]),
-                height=int(job["height"]),
+                width=width,
+                height=height,
                 generator=generator,
             ).images[0]
             name = f"scene-{int(scene['id']):02d}-{'abcd'[v]}.png"
