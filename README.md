@@ -45,13 +45,15 @@ the picture and voice models are open source and run on your own computer.
    narrator, adds captions and music, checks the result, and puts the movie on the page to download.
 
 First time: ask Claude to **"install the story movie engines"**, or run `node scripts/setup.mjs --install-story`. It
-downloads about 15 GB once (Stable Diffusion XL, an IP-Adapter face model and the Kokoro narrator voice).
+downloads about 15 GB once (Stable Diffusion XL, an IP-Adapter face model and the Kokoro narrator voice). Intel Macs
+get a light picture engine instead (DreamShaper 8, about 5 GB), because SDXL takes hours per picture on them.
 
 | Your computer | Time per scene picture | A 3 minute movie (16 scenes, 2 choices each) |
 | --- | --- | --- |
 | NVIDIA GPU, 12 GB or more | 10 to 20 s | about 10 minutes |
 | NVIDIA GPU, 6 to 8 GB | 40 to 90 s (6 GB is the slow end) | 25 to 50 minutes |
 | Mac with Apple chip | 1 to 3 min | 1 to 2 hours |
+| Intel Mac (light engine) | several minutes | overnight |
 | No GPU (16 GB RAM) | 1 to 3 min (tested: 76 s on a 4-core CPU) | 1 to 1.5 hours |
 
 These times are estimates. Your own first run will show the real speed on your machine.

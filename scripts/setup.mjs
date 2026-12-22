@@ -62,7 +62,7 @@ if (gpu) {
   const gb = Number(mb) / 1024;
   ok(`NVIDIA GPU: ${name}, ${gb.toFixed(1)} GB (${gb >= 11 ? 'fast' : gb >= 7 ? 'good, about 40 to 90 s per scene picture' : 'works, slow: several minutes per scene picture'})`);
 } else if (mac && process.arch === 'arm64') ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
-else if (mac) console.log('  note Intel Mac: Story Movie pictures run on the CPU, several minutes each, with 16 GB of RAM.');
+else if (mac) console.log('  note Intel Mac: Story Movie uses the light picture engine on the CPU, several minutes per picture.');
 else console.log('  note No NVIDIA GPU found. Story Movie pictures run on the CPU: 1 to 3 minutes each, with 16 GB of RAM.');
 storyPython() ? ok('Story Movie engines installed (.story-env)') : console.log('  note Story Movie engines not installed yet. Run: node scripts/setup.mjs --install-story');
 
@@ -98,7 +98,8 @@ function installStory() {
   if (!step('Installing the English language pack for the narrator', 'uv', ['pip', 'install', '--python', py, '-c', constraints, spacyModel])) return;
   if (process.argv.includes('--skip-models')) return ok('Engines installed. Models download on first use.');
   if (!step('Downloading the narrator voice (about 350 MB)', py, [path.join(ROOT, 'scripts', 'story_voice.py'), '--download'])) return;
-  if (!step('Downloading the picture models (about 10 GB)', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download'])) return;
+  const model = intelMac ? 'light' : 'sdxl';
+  if (!step(`Downloading the picture models (${intelMac ? 'light engine, about 5 GB' : 'about 10 GB'})`, py, [path.join(ROOT, 'scripts', 'story_images.py'), '--download', '--model', model])) return;
   step('Checking the GPU', py, [path.join(ROOT, 'scripts', 'story_images.py'), '--check']);
   ok('Story Movie engines ready');
 }
