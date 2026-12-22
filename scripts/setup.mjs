@@ -62,7 +62,7 @@ if (gpu) {
   const gb = Number(mb) / 1024;
   ok(`NVIDIA GPU: ${name}, ${gb.toFixed(1)} GB (${gb >= 11 ? 'fast' : gb >= 7 ? 'good, about 40 to 90 s per scene picture' : 'works, slow: several minutes per scene picture'})`);
 } else if (mac && process.arch === 'arm64') ok('Apple GPU (Story Movie pictures run, slower than an NVIDIA card)');
-else if (mac) console.log('  note Intel Mac: Story Movie uses the light picture engine on the CPU, several minutes per picture.');
+else if (mac) console.log('  note Intel Mac: Story Movie uses the light picture engine on the CPU, about 2 minutes per picture.');
 else console.log('  note No NVIDIA GPU found. Story Movie pictures run on the CPU: 1 to 3 minutes each, with 16 GB of RAM.');
 storyPython() ? ok('Story Movie engines installed (.story-env)') : console.log('  note Story Movie engines not installed yet. Run: node scripts/setup.mjs --install-story');
 

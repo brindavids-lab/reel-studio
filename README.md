@@ -53,7 +53,7 @@ get a light picture engine instead (DreamShaper 8, about 5 GB), because SDXL tak
 | NVIDIA GPU, 12 GB or more | 10 to 20 s | about 10 minutes |
 | NVIDIA GPU, 6 to 8 GB | 40 to 90 s (6 GB is the slow end) | 25 to 50 minutes |
 | Mac with Apple chip | 1 to 3 min | 1 to 2 hours |
-| Intel Mac (light engine) | several minutes | overnight |
+| Intel Mac (light engine) | about 2 min (tested on a 2012 iMac) | about 75 minutes |
 | No GPU (16 GB RAM) | 1 to 3 min (tested: 76 s on a 4-core CPU) | 1 to 1.5 hours |
 
 These times are estimates. Your own first run will show the real speed on your machine.
